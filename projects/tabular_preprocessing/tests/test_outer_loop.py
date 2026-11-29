@@ -365,6 +365,35 @@ def test_a_text_answer_instead_of_a_completion_is_an_api_error(
     assert trials[0]["value"] > 0  # retried, not scored as a pipeline that did nothing
 
 
+def test_a_model_the_endpoint_no_longer_serves_stops_the_study(task: RelationalTask, tmp_path: Path) -> None:
+    gone = (
+        "Error code: 404 - litellm.NotFoundError: The model `g01v04-gemma-4-31b` does not exist. "
+        "Valid aliases: g01v04-nemotron."
+    )
+    cfg = config(output_dir=str(tmp_path / "gone"), architecture={"codes": ["clean=E|merge=E"]})
+    with pytest.raises(StudyAbortedError, match="model name"):
+        study(cfg, task, factory=lambda m, t: FlakyLLM(failures=99, message=gone))
+    assert not (tmp_path / "gone" / "results.jsonl").exists()
+
+
+def test_purge_removes_api_failures_and_their_trials(task: RelationalTask, tmp_path: Path) -> None:
+    from tabular_preprocessing.outer_loop.study import purge_api_errors
+
+    cfg = config(output_dir=str(tmp_path / "p"))
+    study(cfg, task)
+    path = tmp_path / "p" / "results.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    details = {row["detail"] for row in rows}
+    rows[0]["error"] = "system: NotFoundError: Error code: 404 - The model `x` does not exist."
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    assert purge_api_errors(cfg, log=lambda _: None) == 1
+    assert len(path.read_text().splitlines()) == len(rows) - 1
+    assert len((tmp_path / "p" / "trials.jsonl").read_text().splitlines()) == 1  # the other candidate's trial
+    study(cfg, task)  # runs the purged run again, into a new detail file
+    again = [json.loads(line) for line in path.read_text().splitlines()]
+    assert len(again) == len(rows) and again[-1]["detail"] not in details
+
+
 def test_a_run_that_keeps_failing_on_the_api_leaves_its_trial_open(
     task: RelationalTask, tmp_path: Path, no_sleep: None
 ) -> None:

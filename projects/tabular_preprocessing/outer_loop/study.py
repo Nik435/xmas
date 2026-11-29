@@ -17,7 +17,8 @@ Output in ``<output_dir>``:
 A run that fails because of the API (timeouts, rate limits, server errors) is retried; if it still
 fails, it is not recorded as a result and its trial is not finished, so the next invocation runs it
 again. A failure of the system itself (an invalid pipeline, an agent error) is a result: improvement 0.
-An authentication error (401/403) stops the study, as retrying cannot help.
+An authentication error (401/403) or a model the endpoint does not serve (404) stops the study, as
+retrying cannot help; ``--purge-api-errors`` removes runs that older versions stored despite such errors.
 
 An interrupted study continues where it stopped: finished trials are replayed to the optimizer, and
 runs already in ``results.jsonl`` are not run again. See :mod:`.report` for the final evaluation on
@@ -61,7 +62,12 @@ INFRA = re.compile(
 )
 MAX_OUTAGES = 3  # trials in a row with API errors before the study stops
 TOOL_RESULT_CHARS = 500  # of each tool reply kept in a run's detail: enough to see errors and warnings
-AUTH = re.compile(r"\b40[13]\b|Authentication|PermissionDenied|invalid api key", re.IGNORECASE)
+# errors that no retry fixes: a refused key, or a model the endpoint does not (or no longer) serve
+AUTH = re.compile(
+    r"\b40[13]\b|Authentication|PermissionDenied|invalid api key|NotFoundError|model_not_found|"
+    r"model `?[\w.:/-]+`? does not exist",
+    re.IGNORECASE,
+)
 
 
 class StudyAbortedError(RuntimeError):
@@ -140,7 +146,9 @@ def run_study(
             log("The optimizer has no candidate left: the space is exhausted.")
             break
         todo = [spec for spec in config.runs_of(candidate) if spec.run_id not in results]
-        numbers = {spec.run_id: len(results) + i + 1 for i, spec in enumerate(todo)}
+        # detail files are numbered on from the highest one: after a purge, len(results) would reuse numbers
+        last = max((_detail_number(row) for row in results.values()), default=0)
+        numbers = {spec.run_id: last + i + 1 for i, spec in enumerate(todo)}
         by_task: dict[str, list[RunSpec]] = {}
         for spec in todo:
             by_task.setdefault(spec.task, []).append(spec)
@@ -378,6 +386,47 @@ def _run_with_retries(
                 raise row["_raised"]
             return row
     raise InfraError(error)
+
+
+def _detail_number(row: dict[str, Any]) -> int:
+    stem = Path(str(row.get("detail") or "")).stem
+    return int(stem) if stem.isdigit() else 0
+
+
+def is_api_error(error: str | None) -> bool:
+    """Whether a run's error came from the API (outage, refused key, missing model), not from the system."""
+    return bool(error) and error.startswith("system:") and bool(INFRA.search(error) or AUTH.search(error))
+
+
+def purge_api_errors(config: ExperimentConfig, log: Callable[[str], None] = print) -> int:
+    """Remove runs that failed on the API from the study and its shards, so the next start runs them again.
+
+    Such a run is not a result of its system (e.g. the model was gone from the endpoint); older
+    versions stored some of them anyway. Trials built from them are removed as well.
+
+    Returns:
+        The number of runs removed.
+    """
+    removed: set[str] = set()
+    folders = [config.output_dir, *sorted(config.output_dir.glob("shards/*"))]
+    for folder in folders:
+        path = folder / "results.jsonl"
+        if not path.exists():
+            continue
+        rows = read_jsonl(path)
+        keep = [row for row in rows if not is_api_error(row.get("error"))]
+        removed |= {row["run_id"] for row in rows if is_api_error(row.get("error"))}
+        if len(keep) < len(rows):
+            path.write_text("".join(json.dumps(row, default=str) + "\n" for row in keep), encoding="utf-8")
+    for folder in folders:
+        path = folder / "trials.jsonl"
+        if path.exists():
+            trials = read_jsonl(path)
+            keep = [t for t in trials if not removed & set(t["runs"])]
+            if len(keep) < len(trials):
+                path.write_text("".join(json.dumps(t, default=str) + "\n" for t in keep), encoding="utf-8")
+    log(f"Removed {len(removed)} runs that failed on the API; the next start runs them again.")
+    return len(removed)
 
 
 def _run(

@@ -13,6 +13,7 @@ python -m tabular_preprocessing.outer_loop CONFIG --export-stage2 5 configs/stag
 python -m tabular_preprocessing.outer_loop CONFIG --shard 3/20             # one job of a cluster array
 python -m tabular_preprocessing.outer_loop CONFIG --shard 3/20 --final 1   # its test scores, in the shard
 python -m tabular_preprocessing.outer_loop CONFIG --merge                  # combine the shards
+python -m tabular_preprocessing.outer_loop CONFIG --purge-api-errors       # forget runs that failed on the API
 """
 
 from __future__ import annotations
@@ -25,7 +26,15 @@ import pandas as pd
 from tabular_preprocessing.inner_loop.data import download_relbench_task
 from tabular_preprocessing.outer_loop.config import PREDICTORS, ExperimentConfig, fetch_predictor
 from tabular_preprocessing.outer_loop.report import baselines, compare, effects, export_stage2, final_evaluation, plan
-from tabular_preprocessing.outer_loop.study import _optimizer, merge_shards, n_trials_of, run_study, shard_of, summarize
+from tabular_preprocessing.outer_loop.study import (
+    _optimizer,
+    merge_shards,
+    n_trials_of,
+    purge_api_errors,
+    run_study,
+    shard_of,
+    summarize,
+)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -41,6 +50,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--final", type=int, metavar="K", help="evaluate the best K on the held-out test split")
     parser.add_argument("--export-stage2", nargs=2, metavar=("K", "PATH"), help="write a stage-2 config of the best K")
     parser.add_argument("--shard", metavar="I/N", help="run only shard I of N (cluster job arrays), into shards/I-of-N")
+    parser.add_argument("--purge-api-errors", action="store_true", help="remove runs that failed on the API")
     parser.add_argument("--merge", action="store_true", help="combine the shards into the study folder")
     parser.add_argument("--download", action="store_true", help="download the config's datasets and tasks, run nothing")
     args = parser.parse_args(argv)
@@ -67,6 +77,8 @@ def main(argv: list[str] | None = None) -> None:
                 i, n = (int(x) for x in args.shard.split("/"))
                 config, _ = shard_of(config, i, n)
             print(final_evaluation(config, top=args.final).to_string(index=False))
+        elif args.purge_api_errors:
+            purge_api_errors(config)
         elif args.merge:
             merge_shards(config)
         elif args.export_stage2:
