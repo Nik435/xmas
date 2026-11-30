@@ -78,12 +78,43 @@ class InfraError(RuntimeError):
     """A run failed for infrastructure reasons even after its retries."""
 
 
+EMPTY_ANSWER_NUDGE = (
+    "Your last message was empty: no text and no tool call. Continue with your task: call the next tool "
+    "you need, or, if you are done, write your final answer."
+)
+MAX_NUDGES = 2  # per turn
+
+
+def nudge_empty_answers(get_tool_response: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap ``get_tool_response`` so an empty answer (no text, no tool call) is asked once more, at most twice.
+
+    xmas's tool loop takes any message without a tool call as the agent's final answer, an empty one
+    too. Some models (Nemotron 3.5 Super) end a turn that way in the middle of their work: in about
+    30% of its team runs, the merge executor stopped after reading the menu and added no step.
+    """
+
+    def wrapped(messages: list[dict[str, Any]], tools: Any) -> Any:
+        text, requests = get_tool_response(messages, tools)
+        for _ in range(MAX_NUDGES):
+            if requests or (text or "").strip():
+                break
+            text, requests = get_tool_response([*messages, {"role": "user", "content": EMPTY_ANSWER_NUDGE}], tools)
+        return text, requests
+
+    return wrapped
+
+
 def make_llm(model: str, temperature: float | None) -> Any:
-    """The default LLM factory: xmas's APILLM (endpoint and key from XMAS_BASE_URL / XMAS_API_KEY)."""
+    """The default LLM factory: xmas's APILLM (endpoint and key from XMAS_BASE_URL / XMAS_API_KEY).
+
+    Empty answers are asked again (:func:`nudge_empty_answers`).
+    """
     from xmas import APILLM
 
     call_kwargs = {"temperature": temperature} if temperature is not None else None
-    return APILLM(model=model, call_kwargs=call_kwargs)
+    llm = APILLM(model=model, call_kwargs=call_kwargs)
+    llm.get_tool_response = nudge_empty_answers(llm.get_tool_response)
+    return llm
 
 
 def run_study(

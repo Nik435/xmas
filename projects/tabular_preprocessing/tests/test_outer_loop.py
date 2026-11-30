@@ -563,3 +563,27 @@ def test_tabpfn_v2_is_a_predictor_choice_and_weights_can_be_fetched() -> None:
     with pytest.raises(ConfigError, match="unknown"):
         config(run={"predictor": "tabpfn_v9"})
     fetch_predictor(PREDICTORS["hist_gradient_boosting"])  # the same call fits TabPFN once on the login node
+
+
+def test_an_empty_answer_is_asked_again() -> None:
+    from tabular_preprocessing.outer_loop.study import EMPTY_ANSWER_NUDGE, MAX_NUDGES, nudge_empty_answers
+
+    seen: list[list[dict[str, Any]]] = []
+    answers = iter([("", []), ("", []), ("", ["a tool call"]), ("done", [])])
+
+    def model(messages: list[dict[str, Any]], tools: Any) -> Any:
+        seen.append(messages)
+        return next(answers)
+
+    wrapped = nudge_empty_answers(model)
+    assert wrapped([{"role": "user", "content": "go"}], []) == ("", ["a tool call"])  # empty twice, then a call
+    assert seen[1][-1]["content"] == EMPTY_ANSWER_NUDGE and len(seen[0]) == 1  # the run's messages stay as they were
+    assert wrapped([{"role": "user", "content": "go"}], []) == ("done", [])  # an answer is passed on at once
+
+    def silent(messages: list[dict[str, Any]], tools: Any) -> Any:
+        seen.append(messages)
+        return "", []
+
+    seen.clear()
+    assert nudge_empty_answers(silent)([], []) == ("", [])  # gives up after MAX_NUDGES
+    assert len(seen) == 1 + MAX_NUDGES
