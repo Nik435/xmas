@@ -587,3 +587,29 @@ def test_an_empty_answer_is_asked_again() -> None:
     seen.clear()
     assert nudge_empty_answers(silent)([], []) == ("", [])  # gives up after MAX_NUDGES
     assert len(seen) == 1 + MAX_NUDGES
+
+
+def test_llm_settings_reach_the_llm(monkeypatch: pytest.MonkeyPatch, task: RelationalTask, tmp_path: Path) -> None:
+    import xmas
+    from tabular_preprocessing.outer_loop import study as study_module
+
+    made: list[dict[str, Any]] = []
+
+    class FakeAPILLM:
+        def __init__(self, **kwargs: Any) -> None:
+            made.append(kwargs)
+
+        def get_tool_response(self, messages: Any, tools: Any) -> Any:
+            return "", []
+
+    monkeypatch.setattr(xmas, "APILLM", FakeAPILLM)
+    llm = study_module.make_llm("qwen", 0.25, max_tokens=16384, thinking=False)
+    assert made[-1]["max_tokens"] == 16384
+    assert made[-1]["call_kwargs"] == {
+        "temperature": 0.25,
+        "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
+    }
+    assert llm.get_tool_response([], []) == ("", [])  # nudged, still empty: passed on
+    cfg = config(run={"llm_max_tokens": 16384, "thinking": False})
+    assert (cfg.llm_max_tokens, cfg.thinking) == (16384, False)
+    assert config().thinking is None and config().llm_max_tokens == 4096

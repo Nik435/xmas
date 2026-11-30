@@ -35,6 +35,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -104,15 +105,26 @@ def nudge_empty_answers(get_tool_response: Callable[..., Any]) -> Callable[..., 
     return wrapped
 
 
-def make_llm(model: str, temperature: float | None) -> Any:
+def make_llm(model: str, temperature: float | None, max_tokens: int = 4096, thinking: bool | None = None) -> Any:
     """The default LLM factory: xmas's APILLM (endpoint and key from XMAS_BASE_URL / XMAS_API_KEY).
 
     Empty answers are asked again (:func:`nudge_empty_answers`).
+
+    Args:
+        model: The model's name on the endpoint.
+        temperature: Sampling temperature; ``None`` for the endpoint's default.
+        max_tokens: Most tokens per answer, hidden thinking included.
+        thinking: ``False`` / ``True`` turns a thinking model's thinking off / on (through the chat
+            template, as vLLM serves Qwen and Nemotron); ``None`` sends nothing.
     """
     from xmas import APILLM
 
-    call_kwargs = {"temperature": temperature} if temperature is not None else None
-    llm = APILLM(model=model, call_kwargs=call_kwargs)
+    call_kwargs: dict[str, Any] = {}
+    if temperature is not None:
+        call_kwargs["temperature"] = temperature
+    if thinking is not None:
+        call_kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": thinking}}
+    llm = APILLM(model=model, call_kwargs=call_kwargs or None, max_tokens=max_tokens)
     llm.get_tool_response = nudge_empty_answers(llm.get_tool_response)
     return llm
 
@@ -148,6 +160,8 @@ def run_study(
         config, optimizer = shard_of(config, *shard)
     else:
         optimizer = _optimizer(config)
+    if llm_factory is make_llm:  # the study's per-answer limit and thinking setting
+        llm_factory = partial(make_llm, max_tokens=config.llm_max_tokens, thinking=config.thinking)
     out = config.output_dir
     (out / "runs").mkdir(parents=True, exist_ok=True)
     (out / "config.yaml").write_text(yaml.safe_dump(config.source, sort_keys=False), encoding="utf-8")

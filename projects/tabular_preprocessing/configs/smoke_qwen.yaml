@@ -29,6 +29,8 @@ budgets:
   bounded: {max_tool_rounds: 15, max_loops: 2, max_evaluations: 10, max_steps: 8}
 
 run:
+  llm_max_tokens: 16384  # per answer; a thinking model spends its hidden thinking from it too (4096 cut it off)
+  thinking: false        # as Gemma, which does not think: faster, and comparable to the Gemma studies
   predictor: hist_gradient_boosting
   max_rows: 10000
   max_columns: 500

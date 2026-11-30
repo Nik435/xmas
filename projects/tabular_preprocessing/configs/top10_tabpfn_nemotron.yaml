@@ -72,6 +72,8 @@ factors:
   merge_fills_sample: no
 
 run:
+  llm_max_tokens: 16384  # per answer; a thinking model spends its hidden thinking from it too (4096 cut it off)
+  thinking: false        # as Gemma, which does not think: faster, and comparable to the Gemma studies
   predictor: tabpfn_v2  # RDBLearn's default model
   max_rows: 10000  # rows per fit: TabPFN v2's pretraining limit, as in RDBLearn
   max_columns: 500

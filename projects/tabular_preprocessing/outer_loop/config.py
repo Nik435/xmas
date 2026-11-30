@@ -326,6 +326,11 @@ class ExperimentConfig:
         parallel: How many runs of a trial run at the same time.
         max_tokens: Stop starting new trials once the study's runs used this many tokens.
         max_hours: Stop starting new trials once the study's runs took this many hours.
+        llm_max_tokens: Most tokens per LLM answer. A thinking model (Qwen, Nemotron) spends its
+            hidden thinking from this budget too; at 4,096 its merge agents were cut off mid-thought
+            and answered nothing.
+        thinking: ``False`` turns a thinking model's thinking off, ``True`` on; ``None`` leaves the
+            model's default (Gemma does not think).
         source: The configuration as read, for the record.
     """
 
@@ -346,6 +351,8 @@ class ExperimentConfig:
     parallel: int = 1
     max_tokens: int | None = None
     max_hours: float | None = None
+    llm_max_tokens: int = 4096
+    thinking: bool | None = None
     source: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -386,7 +393,7 @@ class ExperimentConfig:
         _known(
             run,
             {"predictor", "max_rows", "max_columns", "baseline", "max_train_rows", "retries", "parallel"}
-            | {"max_tokens", "max_hours"},
+            | {"max_tokens", "max_hours", "llm_max_tokens", "thinking"},
             "run.",
         )
         predictor = str(run.get("predictor", "hist_gradient_boosting"))
@@ -434,6 +441,8 @@ class ExperimentConfig:
             parallel=parallel,
             max_tokens=_optional(run.get("max_tokens"), int),
             max_hours=_optional(run.get("max_hours"), float),
+            llm_max_tokens=int(run.get("llm_max_tokens", 4096)),
+            thinking=_optional(run.get("thinking"), bool),
             source=data,
         )
 
