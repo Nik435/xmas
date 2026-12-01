@@ -31,6 +31,7 @@ budgets:
 run:
   llm_max_tokens: 16384  # per answer; a thinking model spends its hidden thinking from it too (4096 cut it off)
   thinking: false        # as Gemma, which does not think: faster, and comparable to the Gemma studies
+  llm_timeout: 600       # seconds per request: the shared endpoint is slow under load (200 timed out)
   predictor: hist_gradient_boosting
   max_rows: 10000
   max_columns: 500

@@ -331,6 +331,8 @@ class ExperimentConfig:
             and answered nothing.
         thinking: ``False`` turns a thinking model's thinking off, ``True`` on; ``None`` leaves the
             model's default (Gemma does not think).
+        llm_timeout: Seconds one LLM request may take (xmas's default: 200; with retries, at most 2.5
+            times that per answer). A busy endpoint needs more.
         source: The configuration as read, for the record.
     """
 
@@ -353,6 +355,7 @@ class ExperimentConfig:
     max_hours: float | None = None
     llm_max_tokens: int = 4096
     thinking: bool | None = None
+    llm_timeout: float = 200.0
     source: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -393,7 +396,7 @@ class ExperimentConfig:
         _known(
             run,
             {"predictor", "max_rows", "max_columns", "baseline", "max_train_rows", "retries", "parallel"}
-            | {"max_tokens", "max_hours", "llm_max_tokens", "thinking"},
+            | {"max_tokens", "max_hours", "llm_max_tokens", "thinking", "llm_timeout"},
             "run.",
         )
         predictor = str(run.get("predictor", "hist_gradient_boosting"))
@@ -443,6 +446,7 @@ class ExperimentConfig:
             max_hours=_optional(run.get("max_hours"), float),
             llm_max_tokens=int(run.get("llm_max_tokens", 4096)),
             thinking=_optional(run.get("thinking"), bool),
+            llm_timeout=float(run.get("llm_timeout", 200.0)),
             source=data,
         )
 

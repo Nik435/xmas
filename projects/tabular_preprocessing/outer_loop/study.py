@@ -105,10 +105,43 @@ def nudge_empty_answers(get_tool_response: Callable[..., Any]) -> Callable[..., 
     return wrapped
 
 
-def make_llm(model: str, temperature: float | None, max_tokens: int = 4096, thinking: bool | None = None) -> Any:
+# a balanced endpoint can route single requests to a server that no longer serves the model (404),
+# while its other servers do: such a request is sent again; only a model gone from all of them stops
+MODEL_GONE = re.compile(r"NotFoundError|model_not_found|does not exist", re.IGNORECASE)
+MODEL_GONE_RETRIES = 8  # per request
+
+
+def retry_missing_model(call: Callable[..., Any], wait: float = 2.0) -> Callable[..., Any]:
+    """Wrap an LLM call so a "model does not exist" error is retried a few times before it is raised.
+
+    The Freiburg endpoint balances ``gemma-4-31b-llmlb`` over several servers; one of them was switched
+    to another model but kept in the group, so about one request in four failed with 404.
+    """
+
+    def wrapped(*args: Any, **kwargs: Any) -> Any:
+        for attempt in range(MODEL_GONE_RETRIES):
+            try:
+                return call(*args, **kwargs)
+            except Exception as error:
+                if not MODEL_GONE.search(str(error)) or attempt == MODEL_GONE_RETRIES - 1:
+                    raise
+                time.sleep(wait)
+        raise AssertionError("unreachable")
+
+    return wrapped
+
+
+def make_llm(
+    model: str,
+    temperature: float | None,
+    max_tokens: int = 4096,
+    thinking: bool | None = None,
+    timeout: float = 200.0,
+) -> Any:
     """The default LLM factory: xmas's APILLM (endpoint and key from XMAS_BASE_URL / XMAS_API_KEY).
 
-    Empty answers are asked again (:func:`nudge_empty_answers`).
+    Empty answers are asked again (:func:`nudge_empty_answers`); a request routed to a server without
+    the model is sent again (:func:`retry_missing_model`).
 
     Args:
         model: The model's name on the endpoint.
@@ -116,6 +149,7 @@ def make_llm(model: str, temperature: float | None, max_tokens: int = 4096, thin
         max_tokens: Most tokens per answer, hidden thinking included.
         thinking: ``False`` / ``True`` turns a thinking model's thinking off / on (through the chat
             template, as vLLM serves Qwen and Nemotron); ``None`` sends nothing.
+        timeout: Seconds one request may take; retries included, an answer gets 2.5 times that.
     """
     from xmas import APILLM
 
@@ -124,8 +158,15 @@ def make_llm(model: str, temperature: float | None, max_tokens: int = 4096, thin
         call_kwargs["temperature"] = temperature
     if thinking is not None:
         call_kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": thinking}}
-    llm = APILLM(model=model, call_kwargs=call_kwargs or None, max_tokens=max_tokens)
-    llm.get_tool_response = nudge_empty_answers(llm.get_tool_response)
+    llm = APILLM(
+        model=model,
+        call_kwargs=call_kwargs or None,
+        max_tokens=max_tokens,
+        call_timeout_s=timeout,
+        gather_timeout_s=2.5 * timeout,
+    )
+    llm.get_tool_response = nudge_empty_answers(retry_missing_model(llm.get_tool_response))
+    llm.get_response = retry_missing_model(llm.get_response)
     return llm
 
 
@@ -161,7 +202,9 @@ def run_study(
     else:
         optimizer = _optimizer(config)
     if llm_factory is make_llm:  # the study's per-answer limit and thinking setting
-        llm_factory = partial(make_llm, max_tokens=config.llm_max_tokens, thinking=config.thinking)
+        llm_factory = partial(
+            make_llm, max_tokens=config.llm_max_tokens, thinking=config.thinking, timeout=config.llm_timeout
+        )
     out = config.output_dir
     (out / "runs").mkdir(parents=True, exist_ok=True)
     (out / "config.yaml").write_text(yaml.safe_dump(config.source, sort_keys=False), encoding="utf-8")

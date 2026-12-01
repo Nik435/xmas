@@ -602,14 +602,48 @@ def test_llm_settings_reach_the_llm(monkeypatch: pytest.MonkeyPatch, task: Relat
         def get_tool_response(self, messages: Any, tools: Any) -> Any:
             return "", []
 
+        def get_response(self, prompts: Any) -> Any:
+            return ["ok"]
+
     monkeypatch.setattr(xmas, "APILLM", FakeAPILLM)
-    llm = study_module.make_llm("qwen", 0.25, max_tokens=16384, thinking=False)
+    llm = study_module.make_llm("qwen", 0.25, max_tokens=16384, thinking=False, timeout=600)
     assert made[-1]["max_tokens"] == 16384
+    assert (made[-1]["call_timeout_s"], made[-1]["gather_timeout_s"]) == (600, 1500)
     assert made[-1]["call_kwargs"] == {
         "temperature": 0.25,
         "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
     }
     assert llm.get_tool_response([], []) == ("", [])  # nudged, still empty: passed on
-    cfg = config(run={"llm_max_tokens": 16384, "thinking": False})
-    assert (cfg.llm_max_tokens, cfg.thinking) == (16384, False)
+    cfg = config(run={"llm_max_tokens": 16384, "thinking": False, "llm_timeout": 600})
+    assert (cfg.llm_max_tokens, cfg.thinking, cfg.llm_timeout) == (16384, False, 600)
     assert config().thinking is None and config().llm_max_tokens == 4096
+
+
+def test_a_request_routed_to_a_server_without_the_model_is_sent_again() -> None:
+    from tabular_preprocessing.outer_loop.study import MODEL_GONE_RETRIES, retry_missing_model
+
+    gone = RuntimeError("Error code: 404 - NotFoundError: The model `g01v04-gemma-4-31b` does not exist.")
+    outcomes: list[Any] = [gone, gone, ("ok", [])]
+
+    def call(*args: Any) -> Any:
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    assert retry_missing_model(call, wait=0)([], []) == ("ok", [])  # the third server serves it
+
+    def always_gone(*args: Any) -> Any:
+        calls.append(1)
+        raise gone
+
+    calls: list[int] = []
+    with pytest.raises(RuntimeError, match="does not exist"):
+        retry_missing_model(always_gone, wait=0)()
+    assert len(calls) == MODEL_GONE_RETRIES  # then the study's stop takes over
+
+    def other(*args: Any) -> Any:
+        raise ValueError("a bug")
+
+    with pytest.raises(ValueError):
+        retry_missing_model(other, wait=0)()  # other errors are not retried here

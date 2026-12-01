@@ -6,7 +6,8 @@
 #   CONFIG=configs/top10_tabpfn.yaml bash cluster/start_grid.sh
 # On a GPU instead of the CPU partition (faster, but only 8-11 GB of GPU memory):
 #   CONFIG=configs/top10_tabpfn.yaml GPU_PARTITION=ml_gpu-rtx2080 bash cluster/start_grid.sh
-# Submits one job per architecture (at most 20 at a time), the baselines job alongside
+# Fewer jobs at once, so the shared LLM endpoint keeps up:   MAX_PARALLEL=5 CONFIG=... bash cluster/start_grid.sh
+# Submits one job per architecture (at most 20 at a time, or MAX_PARALLEL), the baselines job alongside
 # them, and the report job, which starts when all of them have ended. Running it again continues a
 # stopped study: every job skips what is already done.
 set -e
@@ -29,7 +30,7 @@ if [[ -n "$GPU_PARTITION" ]]; then
 elif [[ "$PREDICTOR" == tabpfn* ]]; then                       # TabPFN on the CPU: it scales with cores
     RES=(-c 16)
 fi
-ARCHS=$(sbatch --parsable -a "1-$SHARDS%20" "${RES[@]}" -J "mas-$NAME" cluster/grid_job.sh)
+ARCHS=$(sbatch --parsable -a "1-$SHARDS%${MAX_PARALLEL:-20}" "${RES[@]}" -J "mas-$NAME" cluster/grid_job.sh)
 BASE=$(sbatch --parsable -a 0 "${RES[@]}" -J "mas-$NAME-baselines" cluster/grid_job.sh baselines)
 REPORT=$(sbatch --parsable -a 0 -J "mas-$NAME-report" --dependency=afterany:$ARCHS:$BASE cluster/grid_job.sh report)
 echo "$CONFIG ($PREDICTOR ${RES[*]}): architectures $ARCHS ($SHARDS jobs)   baselines: $BASE   report: $REPORT (after both)"
