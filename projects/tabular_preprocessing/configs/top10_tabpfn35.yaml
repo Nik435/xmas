@@ -1,0 +1,69 @@
+# top10_tabpfn with TabPFN 3.5 instead of TabPFN v2: everything else identical (the 10 best of
+# grid81_v3 + solo, 20 tasks, 3 repeats, Gemma 4 31B, 10,000 training rows per fit). The dfs baseline
+# then is RDBLearn's DFS features + TabPFN 3.5. TabPFN 3.5 is gated: TABPFN_TOKEN in xmas/.env, with
+# the license accepted on https://ux.priorlabs.ai. Needs a GPU:
+#
+#   CONFIG=configs/top10_tabpfn35.yaml GPU_PARTITION=ml_gpu-rtx2080 bash cluster/start_grid.sh
+#
+name: top10_tabpfn35
+output_dir: runs/top10_tabpfn35
+repeats: 3
+
+optimizer:
+  name: grid
+objective: mean_relative_improvement
+
+tasks:
+  - rel-f1/driver-position
+  - rel-f1/driver-dnf
+  - rel-f1/driver-top3
+  - rel-amazon/user-churn
+  - rel-amazon/user-ltv
+  - rel-amazon/item-churn
+  - rel-avito/ad-ctr
+  - rel-avito/user-visits
+  - rel-avito/user-clicks
+  - rel-trial/study-outcome
+  - rel-trial/study-adverse
+  - rel-trial/site-success
+  - rel-event/user-attendance
+  - rel-event/user-repeat
+  - rel-event/user-ignore
+  - rel-stack/user-engagement
+  - rel-stack/post-votes
+  - rel-stack/user-badge
+  - rel-hm/user-churn
+  - rel-hm/item-sales
+
+architecture:
+  codes:  # the 10 best of grid81_v3, then the single agent
+    - "clean=PEV-VE|merge=PEV"  # v3 rank 1, value 0.3449
+    - "clean=PE|merge=PEV"  # v3 rank 2, value 0.3418
+    - "clean=PEV-EP|merge=PE-EP"  # v3 rank 3, value 0.3418
+    - "clean=PE-EP|merge=PEV-EP"  # v3 rank 4, value 0.3409
+    - "clean=PE|merge=PEV-VE"  # v3 rank 5, value 0.3409
+    - "clean=E|merge=PEV"  # v3 rank 6, value 0.3403
+    - "clean=PE|merge=PE-EP"  # v3 rank 7, value 0.3400
+    - "clean=EV|merge=PEV"  # v3 rank 8, value 0.3397
+    - "clean=PE|merge=PE"  # v3 rank 9, value 0.3394
+    - "clean=PEV-EP|merge=PEV"  # v3 rank 10, value 0.3389
+    - "solo"  # v3 rank 47, value 0.3276
+
+factors:
+  orchestrator: off
+  temperature: 0.25
+  models:
+    default: gemma-4-31b-llmlb
+  tool_description: detailed
+  autonomy: bounded
+  order: clean_first
+  merge_fills_sample: no
+
+run:
+  predictor: tabpfn_v3_5  # gated; needs a GPU
+  max_rows: 10000  # rows per fit: TabPFN v2's pretraining limit, as in RDBLearn
+  max_columns: 500
+  max_train_rows: 50000  # the most recent label rows (rel-hm and rel-stack have millions)
+  baseline: true
+  retries: 2
+  parallel: 1

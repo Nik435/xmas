@@ -64,13 +64,8 @@ def default_model(task_type: TaskType, **kwargs: Any) -> Any:
 PREDICT_ROWS = 8192
 
 
-def tabpfn_v2_model(task_type: TaskType, **kwargs: Any) -> Any:
-    """TabPFN v2, the tabular foundation model RDBLearn uses by default; on a GPU if there is one.
-
-    Fit on at most ``max_rows`` rows (10,000, TabPFN v2's pretraining limit, as in RDBLearn). It
-    reads the same frames as the gradient boosting: numbers, pandas categoricals, missing values.
-    The weights download on first use (no login for v2). Prior Labs License: see the tabpfn package.
-    """
+def _tabpfn(version: str, task_type: TaskType, **kwargs: Any) -> Any:
+    """A TabPFN estimator of the given ``ModelVersion`` name, on a GPU if there is one."""
     import torch
     from tabpfn import TabPFNClassifier, TabPFNRegressor
     from tabpfn.constants import ModelVersion
@@ -82,12 +77,31 @@ def tabpfn_v2_model(task_type: TaskType, **kwargs: Any) -> Any:
         torch.set_num_threads(len(os.sched_getaffinity(0)))
     estimator = TabPFNClassifier if task_type == "classification" else TabPFNRegressor
     return estimator.create_default_for_version(
-        ModelVersion.V2,
+        getattr(ModelVersion, version),
         device=device,
         random_state=0,
         ignore_pretraining_limits=True,
         **kwargs,
     )
+
+
+def tabpfn_v2_model(task_type: TaskType, **kwargs: Any) -> Any:
+    """TabPFN v2, the tabular foundation model RDBLearn uses by default; on a GPU if there is one.
+
+    Fit on at most ``max_rows`` rows (10,000, TabPFN v2's pretraining limit, as in RDBLearn). It
+    reads the same frames as the gradient boosting: numbers, pandas categoricals, missing values.
+    The weights download on first use (no login for v2). Prior Labs License: see the tabpfn package.
+    """
+    return _tabpfn("V2", task_type, **kwargs)
+
+
+def tabpfn_v3_5_model(task_type: TaskType, **kwargs: Any) -> Any:
+    """TabPFN 3.5, Prior Labs' newest model (TabPFN-Rel builds on the TabPFN-3 line); needs a GPU.
+
+    Gated: the weights download only with an API key (``TABPFN_TOKEN`` in xmas/.env) whose account
+    accepted the license on https://ux.priorlabs.ai. Same frames and limits as :func:`tabpfn_v2_model`.
+    """
+    return _tabpfn("V3_5", task_type, **kwargs)
 
 
 @dataclass(frozen=True)

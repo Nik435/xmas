@@ -34,7 +34,7 @@ import pandas as pd
 import yaml
 
 from tabular_preprocessing.inner_loop.architecture import Architecture, GroupArchitecture
-from tabular_preprocessing.inner_loop.harness import ModelFactory, default_model, tabpfn_v2_model
+from tabular_preprocessing.inner_loop.harness import ModelFactory, default_model, tabpfn_v2_model, tabpfn_v3_5_model
 from tabular_preprocessing.inner_loop.orchestrated import ROUTING
 from tabular_preprocessing.inner_loop.pipeline import DESCRIPTION_LEVELS
 
@@ -56,7 +56,11 @@ FACTOR_NAMES: tuple[str, ...] = (
 )
 
 # the fixed predictor, chosen by name: the same for every system and every baseline
-PREDICTORS: dict[str, ModelFactory] = {"hist_gradient_boosting": default_model, "tabpfn_v2": tabpfn_v2_model}
+PREDICTORS: dict[str, ModelFactory] = {
+    "hist_gradient_boosting": default_model,
+    "tabpfn_v2": tabpfn_v2_model,
+    "tabpfn_v3_5": tabpfn_v3_5_model,  # gated: TABPFN_TOKEN
+}
 
 
 def fetch_predictor(factory: ModelFactory) -> None:

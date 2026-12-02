@@ -560,6 +560,7 @@ def test_tabpfn_v2_is_a_predictor_choice_and_weights_can_be_fetched() -> None:
     from tabular_preprocessing.outer_loop.config import PREDICTORS, fetch_predictor
 
     assert config(run={"predictor": "tabpfn_v2"}).predictor == "tabpfn_v2"
+    assert config(run={"predictor": "tabpfn_v3_5"}).predictor == "tabpfn_v3_5"  # gated; not fitted here
     with pytest.raises(ConfigError, match="unknown"):
         config(run={"predictor": "tabpfn_v9"})
     fetch_predictor(PREDICTORS["hist_gradient_boosting"])  # the same call fits TabPFN once on the login node
