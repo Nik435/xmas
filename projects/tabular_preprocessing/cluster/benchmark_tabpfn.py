@@ -4,8 +4,7 @@ Synthetic data (numbers, a binary target), so it measures cost, not accuracy. Fi
 timed separately; predictions go in chunks of the harness's PREDICT_ROWS, as in the studies.
 
     .venv/bin/python cluster/benchmark_tabpfn.py tabpfn_v3_5      # on a GPU node, after sourcing xmas/.env
-    sbatch -p ml_gpu-rtx2080 --gres=gpu:1 -c 4 --mem 32000 -t 0-03:00 -o log/benchmark.%j.out \
-        --wrap="set -a; source ../../.env; set +a; .venv/bin/python cluster/benchmark_tabpfn.py tabpfn_v3_5"
+    sbatch cluster/benchmark_job.sh tabpfn_v3_5                    # the same, as a SLURM job
 
 Writes runs/benchmark_<predictor>.csv.
 """
