@@ -601,6 +601,7 @@ def _row(spec: RunSpec, result: InnerLoopResult, seconds: float) -> dict[str, An
         "evaluations": result.evaluations,
         "tokens": sum(result.tokens.values()),
         "seconds": round(seconds, 2),
+        "phase_seconds": {phase: round(value, 2) for phase, value in result.seconds.items()},
         "stopped": (result.orchestration or {}).get("stopped"),
         "orchestrator_steps": (result.orchestration or {}).get("steps"),
         "pipeline": result.pipeline.to_dict(),

@@ -22,6 +22,7 @@ empty where the run is scored.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 
 from tabular_preprocessing.inner_loop.data import Database, RelationalTask
@@ -116,6 +117,7 @@ class Workspace:
     summary: str | None = None
     tool_description: str = "detailed"
     merge_fills_sample: bool = False
+    scoring_seconds: float = 0.0  # time spent scoring pipelines for the tools (predictor fits included)
     _scores: dict[str, Scored] = field(default_factory=dict, repr=False)
     _cleaned: dict[str, tuple[Database, list[StageRecord]]] = field(default_factory=dict, repr=False)
     _features: dict[str, tuple[str, ...]] = field(default_factory=dict, repr=False)
@@ -217,6 +219,13 @@ class Workspace:
         return self._scores[key]
 
     def _score(self, pipeline: Pipeline) -> Scored:
+        start = time.perf_counter()
+        try:
+            return self._score_untimed(pipeline)
+        finally:
+            self.scoring_seconds += time.perf_counter() - start
+
+    def _score_untimed(self, pipeline: Pipeline) -> Scored:
         try:
             result = evaluate(
                 pipeline,

@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -149,24 +150,31 @@ def baselines(
             log(f"Baselines on {name} ({split}) ...")
             task = loader(*name.split("/")).limit_train(config.max_train_rows)
             scored = {}
+            sizes = {"train_rows": min(len(task.train), config.max_rows), "predict_rows": len(task.val)}
+
+            def timed(result: Evaluation, start: float) -> tuple[Any, ...]:
+                predict = sum(r.seconds for r in result.run.log if r.stage == "predictor")
+                return (result.score, result.metric, len(result.run.features), time.perf_counter() - start, predict)
+
             for baseline, make in BASELINES.items():
+                start = time.perf_counter()
                 try:
                     result = evaluate(make(task), task, factory, config.max_rows, config.max_columns)
-                    scored[baseline] = (result.score, result.metric, len(result.run.features))
+                    scored[baseline] = timed(result, start)
                 except PipelineError as error:
                     log(f"  {baseline}: {error}")
-                    scored[baseline] = (None, None, 0)
+                    scored[baseline] = (None, None, 0, None, None)
             rows_only = replace(task, db={})  # dfs loads the database itself: never two copies at once
             del task
             if dfs is not None:
+                start = time.perf_counter()
                 try:
-                    result = dfs(rows_only, split, factory, config.max_rows)
-                    scored["dfs"] = (result.score, result.metric, len(result.run.features))
+                    scored["dfs"] = timed(dfs(rows_only, split, factory, config.max_rows), start)
                 except Exception as error:  # an optional reference: report it, keep the others
                     log(f"  dfs: {type(error).__name__}: {error}")
-                    scored["dfs"] = (None, None, 0)
+                    scored["dfs"] = (None, None, 0, None, None)
             base = scored["identity"][0]
-            for baseline, (score, metric, n_features) in scored.items():
+            for baseline, (score, metric, n_features, seconds, predict_seconds) in scored.items():
                 relative = None if score is None or not base else (score - base) / abs(base)
                 row = {
                     "task": name,
@@ -176,6 +184,9 @@ def baselines(
                     "metric": metric,
                     "n_features": n_features,
                     "relative_improvement": relative,
+                    "seconds": None if seconds is None else round(seconds, 2),  # features + fit + predict
+                    "predict_seconds": None if predict_seconds is None else round(predict_seconds, 2),  # fit + predict
+                    **sizes,
                 }
                 _append(path, row)
                 rows.append(row)

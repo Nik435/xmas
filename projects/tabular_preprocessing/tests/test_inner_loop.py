@@ -103,7 +103,7 @@ def test_inner_loop_fills_builds_predicts_and_scores(task: RelationalTask) -> No
     assert result.baseline is not None
     assert result.improvement is not None
     assert result.improvement > 0.2
-    assert set(result.seconds) == {"fill", "tables", "predict", "baseline"}
+    assert set(result.seconds) == {"fill", "fill_scoring", "tables", "predict", "baseline"}
     assert result.tokens["input"] > 0
 
 

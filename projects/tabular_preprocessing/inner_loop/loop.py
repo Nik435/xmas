@@ -54,7 +54,8 @@ class InnerLoopResult:
         features: The feature columns of the tables the pipeline built.
         dropped: Features the pipeline built but the harness left out: empty for nearly all rows to predict.
         error: Why the run failed (the system or the pipeline), else ``None``.
-        seconds: Wall time per phase: fill, tables, predict, baseline.
+        seconds: Wall time per phase: fill (the agents), of it fill_scoring (scoring drafts for their
+            tools, predictor fits included), tables, predict, baseline.
         tokens: Input and output tokens of all agents.
         evaluations: How many pipelines the agents' tools scored during the run.
         orchestration: For an orchestrated system: why it stopped, the agent turns used, and every decision.
@@ -152,6 +153,7 @@ def run_inner_loop(
         mas = architecture.build(workspace, llm, llms, models, max_loops, max_tool_rounds, autonomy)
         trace = mas.run(task.describe())
     seconds["fill"] = time.perf_counter() - start
+    seconds["fill_scoring"] = workspace.scoring_seconds  # the part of fill spent scoring drafts for the tools
     result = InnerLoopResult(
         task=task.name,
         architecture=architecture.code,
