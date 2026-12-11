@@ -547,8 +547,10 @@ def _run(
         max_steps=budget.max_steps,
         routing=spec.factors.orchestrator_routing,
         baseline=config.baseline,
+        clean_group=config.clean_group,
     )
     row = _row(spec, result, time.perf_counter() - start)
+    row["clean_group"] = config.clean_group
     detail = config.output_dir / "runs" / f"{number:05d}.json"
     row["detail"] = str(detail.relative_to(config.output_dir))
     detail.write_text(json.dumps(_detail(row, result), indent=1, default=str), encoding="utf-8")

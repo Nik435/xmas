@@ -335,6 +335,8 @@ class ExperimentConfig:
             and answered nothing.
         thinking: ``False`` turns a thinking model's thinking off, ``True`` on; ``None`` leaves the
             model's default (Gemma does not think).
+        clean_group: ``False`` switches the clean slot off for every system (the ablation without
+            cleaning): no Clean group, and the single agent loses the clean slot.
         llm_timeout: Seconds one LLM request may take (xmas's default: 200; with retries, at most 2.5
             times that per answer). A busy endpoint needs more.
         source: The configuration as read, for the record.
@@ -360,6 +362,7 @@ class ExperimentConfig:
     llm_max_tokens: int = 4096
     thinking: bool | None = None
     llm_timeout: float = 200.0
+    clean_group: bool = True
     source: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -400,7 +403,7 @@ class ExperimentConfig:
         _known(
             run,
             {"predictor", "max_rows", "max_columns", "baseline", "max_train_rows", "retries", "parallel"}
-            | {"max_tokens", "max_hours", "llm_max_tokens", "thinking", "llm_timeout"},
+            | {"max_tokens", "max_hours", "llm_max_tokens", "thinking", "llm_timeout", "clean_group"},
             "run.",
         )
         predictor = str(run.get("predictor", "hist_gradient_boosting"))
@@ -451,6 +454,7 @@ class ExperimentConfig:
             llm_max_tokens=int(run.get("llm_max_tokens", 4096)),
             thinking=_optional(run.get("thinking"), bool),
             llm_timeout=float(run.get("llm_timeout", 200.0)),
+            clean_group=bool(run.get("clean_group", True)),
             source=data,
         )
 

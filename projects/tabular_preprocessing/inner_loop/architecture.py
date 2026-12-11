@@ -202,7 +202,11 @@ class Architecture:
         return [cls(clean, merge) for clean, merge in itertools.product(variants, variants)]
 
     def agents(
-        self, toolbox: Toolbox, models: dict[str, str] | None = None, autonomy: str = "bounded"
+        self,
+        toolbox: Toolbox,
+        models: dict[str, str] | None = None,
+        autonomy: str = "bounded",
+        clean_group: bool = True,
     ) -> tuple[list[Agent], list[tuple[str, str]]]:
         """The system's agents and edges, with tools from ``toolbox``.
 
@@ -211,6 +215,8 @@ class Architecture:
             models: Optional model name per agent name (e.g. ``{"clean_executor": "big"}``);
                 agents not listed use the system's default model.
             autonomy: ``"fixed"``, ``"bounded"`` or ``"free"``, told to every agent.
+            clean_group: ``False`` leaves group Clean out (the ablation without cleaning): group Merge
+                works alone, as if it came first.
 
         Returns:
             The agents and the edges, including the explicit ``START`` and ``END`` edges.
@@ -233,7 +239,7 @@ class Architecture:
         edges: list[tuple[str, str]] = []
         upstream: str | None = None
         previous: str | None = None
-        for group in self.order:
+        for group in (g for g in self.order if clean_group or g != "clean"):
             variant: GroupArchitecture = getattr(self, group)
             types = AGENT_TYPES[group]
             team = Team(variant.roles, variant.fb_e, variant.fb_v, upstream=upstream, autonomy=autonomy)
@@ -265,6 +271,7 @@ class Architecture:
         max_loops: int = 3,
         max_tool_rounds: int = 20,
         autonomy: str = "bounded",
+        clean_group: bool = True,
     ) -> MAS:
         """The xmas system for one run on ``workspace``.
 
@@ -276,12 +283,13 @@ class Architecture:
             max_loops: How often one agent may run in one query, which bounds every back-edge loop.
             max_tool_rounds: Tool-call turns per agent visit (an executor adds one step per call).
             autonomy: ``"fixed"``, ``"bounded"`` or ``"free"``, told to every agent.
+            clean_group: ``False`` leaves group Clean out (see :meth:`agents`).
 
         Returns:
             The system; run it with ``mas.run(task.describe())``.
         """
         toolbox = Toolbox(workspace)
-        agents, edges = self.agents(toolbox, models, autonomy)
+        agents, edges = self.agents(toolbox, models, autonomy, clean_group)
         return MAS(
             agents,
             edges=edges,

@@ -1,0 +1,68 @@
+# The cleaning ablation: top10_tabpfn35_50k without the clean step. Group Clean is left out, the single
+# agent loses its clean slot, and the agents are told the clean slot is off; everything else is identical
+# (TabPFN 3.5, 50k rows, Gemma 4 31B, 20 tasks, 3 repeats). Without cleaning, architectures that differ
+# only in their Clean part are the same system, so the top 10 shrink to their 5 merge variants + solo.
+# Compare each with the runs of top10_tabpfn35_50k that have the same merge variant.
+#
+# The baselines do not depend on cleaning: copy runs/top10_tabpfn35_50k/baselines.jsonl over.
+#
+#   CONFIG=configs/top10_tabpfn35_50k_noclean.yaml GPU_PARTITION=ml_gpu-rtx2080 bash cluster/start_grid.sh
+#
+name: top10_tabpfn35_50k_noclean
+output_dir: runs/top10_tabpfn35_50k_noclean
+repeats: 3
+
+optimizer:
+  name: grid
+objective: mean_relative_improvement
+
+tasks:
+  - rel-f1/driver-position
+  - rel-f1/driver-dnf
+  - rel-f1/driver-top3
+  - rel-amazon/user-churn
+  - rel-amazon/user-ltv
+  - rel-amazon/item-churn
+  - rel-avito/ad-ctr
+  - rel-avito/user-visits
+  - rel-avito/user-clicks
+  - rel-trial/study-outcome
+  - rel-trial/study-adverse
+  - rel-trial/site-success
+  - rel-event/user-attendance
+  - rel-event/user-repeat
+  - rel-event/user-ignore
+  - rel-stack/user-engagement
+  - rel-stack/post-votes
+  - rel-stack/user-badge
+  - rel-hm/user-churn
+  - rel-hm/item-sales
+
+architecture:
+  codes:  # the 5 merge variants of the top 10 (the clean part is ignored: clean_group is off), then solo
+    - "clean=E|merge=PEV"      # with cleaning: PEV-VE|PEV, PE|PEV, E|PEV, EV|PEV, PEV-EP|PEV
+    - "clean=E|merge=PE-EP"    # with cleaning: PEV-EP|PE-EP, PE|PE-EP
+    - "clean=E|merge=PEV-EP"   # with cleaning: PE-EP|PEV-EP
+    - "clean=E|merge=PEV-VE"   # with cleaning: PE|PEV-VE
+    - "clean=E|merge=PE"       # with cleaning: PE|PE
+    - "solo"                   # without its clean slot
+
+factors:
+  orchestrator: off
+  temperature: 0.25
+  models:
+    default: gemma-4-31b-llmlb
+  tool_description: detailed
+  autonomy: bounded
+  order: clean_first
+  merge_fills_sample: no
+
+run:
+  clean_group: false  # the ablation: no Clean group, no clean slot for solo; the database is used as it is
+  predictor: tabpfn_v3_5  # gated; needs a GPU
+  max_rows: 50000  # rows per fit (was 10,000)
+  max_columns: 500
+  max_train_rows: 50000  # the most recent label rows (rel-hm and rel-stack have millions)
+  baseline: true
+  retries: 2
+  parallel: 1

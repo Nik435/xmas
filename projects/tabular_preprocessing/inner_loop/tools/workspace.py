@@ -103,6 +103,8 @@ class Workspace:
         tool_description: How much the function menu says: ``"brief"``, ``"detailed"`` or ``"examples"``.
         merge_fills_sample: Whether group Merge also fills the sample slot (selection and
             stratification only, see :data:`MERGE_SAMPLE_FUNCTIONS`).
+        fill_clean: Whether the clean slot is filled at all; ``False`` for the ablation without cleaning
+            (no Clean group, and the single agent loses the clean slot).
     """
 
     task: RelationalTask
@@ -117,6 +119,7 @@ class Workspace:
     summary: str | None = None
     tool_description: str = "detailed"
     merge_fills_sample: bool = False
+    fill_clean: bool = True  # False: the clean slot is switched off (an ablation); no group may edit it
     scoring_seconds: float = 0.0  # time spent scoring pipelines for the tools (predictor fits included)
     _scores: dict[str, Scored] = field(default_factory=dict, repr=False)
     _cleaned: dict[str, tuple[Database, list[StageRecord]]] = field(default_factory=dict, repr=False)

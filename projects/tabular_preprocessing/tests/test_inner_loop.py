@@ -162,3 +162,36 @@ def test_the_single_agent_baseline_fills_every_slot_alone(task: RelationalTask) 
     assert result.improvement > 0.2
     with pytest.raises(ValueError, match="single-agent"):
         Architecture(solo=True, orchestrator=True)
+
+
+def test_without_the_clean_group_only_merge_works(task: RelationalTask) -> None:
+    # the ablation without cleaning: no Clean agents, nothing in the clean slot, merge still fills its slots
+    result = run_inner_loop(Architecture(), task, TeamLLM(STEPS), clean_group=False)
+    assert result.error is None
+    assert [r.agent for r in result.trace.records] == ["merge_executor"]
+    assert result.pipeline.clean == []
+    assert {e.stage for e in result.edits} <= {"merge", "engineer"}
+    assert result.score is not None
+
+
+def test_without_the_clean_group_the_team_has_no_clean_agents(task: RelationalTask) -> None:
+    workspace = Workspace(task, fill_clean=False)
+    agents, edges = Architecture.from_code("clean=PEV-EP-VE|merge=PE").agents(Toolbox(workspace), clean_group=False)
+    assert [a.name for a in agents] == ["merge_planner", "merge_executor"]
+    assert (START, "merge_planner") in edges
+
+
+def test_without_the_clean_group_solo_cannot_edit_the_clean_slot(task: RelationalTask) -> None:
+    from tabular_preprocessing.inner_loop.tools.filling import filling_tools
+    from xmas.errors import XmasError
+    from xmas.tools import LocalTools
+
+    def stage_enum(workspace: Workspace) -> list[str]:
+        spec = next(t for t in LocalTools(filling_tools(workspace, "solo")).tools() if t.name == "solo_add_step")
+        return spec.parameters["properties"]["stage"]["enum"]
+
+    assert stage_enum(Workspace(task)) == ["clean", "merge", "engineer"]
+    assert stage_enum(Workspace(task, fill_clean=False)) == ["merge", "engineer"]
+    solo = LocalTools(filling_tools(Workspace(task, fill_clean=False), "solo"))
+    with pytest.raises(XmasError):
+        solo.call("solo_add_step", {"stage": "clean", "step": {"fn": "drop_duplicate_rows", "table": "results"}})

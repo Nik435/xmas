@@ -85,6 +85,12 @@ class InnerLoopResult:
         return self.score - self.baseline
 
 
+NO_CLEAN_NOTE = (
+    "Note: in this run the clean slot is switched off. The database is used as it is; do not plan or add "
+    "cleaning steps. Fill only the merge and engineer slots."
+)
+
+
 def run_inner_loop(
     architecture: Architecture,
     task: RelationalTask,
@@ -103,6 +109,7 @@ def run_inner_loop(
     max_steps: int = 12,
     routing: str = "ordered",
     baseline: bool = True,
+    clean_group: bool = True,
 ) -> InnerLoopResult:
     """Run one architecture on one task: fill the pipeline, build the tables, predict, score.
 
@@ -125,9 +132,14 @@ def run_inner_loop(
         max_steps: For an orchestrated system: most agent turns the orchestrator may delegate.
         routing: For an orchestrated system: ``"ordered"`` or ``"free"``.
         baseline: Whether to score the identity pipeline too.
+        clean_group: ``False`` switches the clean slot off (the ablation without cleaning): no Clean group,
+            no clean slot for the single agent, and the task description says so.
 
     Returns:
         The result; ``score`` is ``None`` and ``error`` says why if the run failed.
+
+    Raises:
+        ValueError: For the ablation without cleaning on an orchestrated system (not supported).
     """
     seconds: dict[str, float] = {}
 
@@ -141,7 +153,11 @@ def run_inner_loop(
         max_evaluations=max_evaluations,
         tool_description=tool_description,
         merge_fills_sample=merge_fills_sample,
+        fill_clean=clean_group,
     )
+    if not clean_group and architecture.orchestrator:
+        raise ValueError("The ablation without cleaning is not supported for orchestrated systems.")
+    description = task.describe() if clean_group else f"{task.describe()}\n\n{NO_CLEAN_NOTE}"
     orchestration = None
     if architecture.orchestrator:
         run_ = run_orchestrated(
@@ -150,8 +166,8 @@ def run_inner_loop(
         trace = run_.trace
         orchestration = {"stopped": run_.stopped, "steps": run_.steps, "decisions": run_.decisions}
     else:
-        mas = architecture.build(workspace, llm, llms, models, max_loops, max_tool_rounds, autonomy)
-        trace = mas.run(task.describe())
+        mas = architecture.build(workspace, llm, llms, models, max_loops, max_tool_rounds, autonomy, clean_group)
+        trace = mas.run(description)
     seconds["fill"] = time.perf_counter() - start
     seconds["fill_scoring"] = workspace.scoring_seconds  # the part of fill spent scoring drafts for the tools
     result = InnerLoopResult(

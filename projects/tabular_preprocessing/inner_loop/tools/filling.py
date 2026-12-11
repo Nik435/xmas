@@ -59,6 +59,8 @@ def filling_tools(workspace: Workspace, group: str, slots: Sequence[str] | None 
     owned = tuple(slots) if slots is not None else GROUP_SLOTS.get(group)
     if slots is None and group == "merge" and workspace.merge_fills_sample:
         owned = (*GROUP_SLOTS["merge"], "sample")
+    if slots is None and not workspace.fill_clean:  # the ablation without cleaning: nobody edits the clean slot
+        owned = tuple(s for s in (owned or ()) if s != "clean")
     if not owned:
         raise ValueError(f"No slots for group {group!r}; pass slots=, choosing from {list(STAGES)}.")
     unknown = [s for s in owned if s not in STAGES]
