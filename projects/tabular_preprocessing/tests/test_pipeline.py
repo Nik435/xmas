@@ -47,6 +47,7 @@ EXAMPLES: dict[str, dict[str, object]] = {
     "combine": {"a": "results.mean(points)", "b": "results.count()", "op": "div"},
     "group_stat": {"group": "drivers.nationality", "value": "results.mean(points)"},
     "count_encode": {"columns": ["drivers.nationality"]},
+    "text_svd": {"columns": ["drivers.nationality"], "components": 2},
     "log_transform": {"columns": ["results.count()"]},
     "datetime_parts": {"column": "date"},
     "drop_features": {"columns": ["drivers.nationality"]},
@@ -322,3 +323,25 @@ def test_predictions_are_made_in_chunks(task: RelationalTask) -> None:
     result = fit_predict(tables, Pipeline.identity(), "classification", lambda *a, **k: Recorder())
     assert sizes == [PREDICT_ROWS, PREDICT_ROWS, 5]
     assert result.pred.shape == (n, 2)
+
+
+def test_text_svd_turns_text_into_numbers() -> None:
+    from tabular_preprocessing.inner_loop.library import text_svd
+
+    names = [
+        "red sports car",
+        "blue sports car",
+        "red city bike",
+        "green city bike",
+        "red sports bike",
+        "blue city car",
+    ]
+    x_train = pd.DataFrame({"products.title": names * 5, "price": range(30)})
+    x_test = pd.DataFrame({"products.title": ["red car", None, "city bike"], "price": [1, 2, 3]})
+    train, test = text_svd(x_train, pd.Series([0, 1] * 15), x_test, columns=["products.title"], components=3)
+    assert list(train.columns) == ["price", "products.title_text0", "products.title_text1", "products.title_text2"]
+    assert list(test.columns) == list(train.columns)
+    assert train.drop(columns="price").dtypes.map(pd.api.types.is_float_dtype).all()
+    assert test.notna().all().all()  # missing text becomes the empty text, not a missing feature
+    again, _ = text_svd(x_train, pd.Series([0, 1] * 15), x_test, columns=["products.title"], components=3)
+    assert np.allclose(train.to_numpy(dtype=float), again.to_numpy(dtype=float))  # deterministic

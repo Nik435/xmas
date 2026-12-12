@@ -17,7 +17,8 @@ DATA_PROFILER = AgentType(
         "for the tables that matter for the task, and clean_profile_column where a column needs a closer look "
         "(is 0 or -1 a real value or a placeholder?). clean_target_distribution shows the target. Look for: "
         "numbers stored as text, placeholder values that mean 'missing', columns with many missing values, "
-        "duplicated rows, identifier-like or free-text columns that only add noise, constant columns.\n"
+        "duplicated rows, identifier-like columns that only add noise, constant columns. Keep meaningful "
+        "free text (titles, descriptions, names of things): group Merge can turn it into features with text_svd.\n"
         "Keys and time columns are protected: cleaning never changes them, so leave them out of the plan."
     ),
     answer=(

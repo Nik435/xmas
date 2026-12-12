@@ -597,6 +597,54 @@ def log_transform(
     return x_train, x_test
 
 
+TEXT_FIT_ROWS = 20_000  # rows the text vocabulary and components are learned on (a seeded sample)
+
+
+@register("engineer")
+def text_svd(
+    x_train: pd.DataFrame,
+    y_train: pd.Series,  # noqa: ARG001
+    x_test: pd.DataFrame,
+    *,
+    columns: list[str],
+    components: int = 8,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Turn free-text columns (names, titles, descriptions) into ``<column>_text0`` ... numeric features.
+
+    TF-IDF over words and word pairs, reduced to ``components`` dimensions (latent semantic analysis),
+    learned on train and test text together (no labels); the raw text column is replaced. Bring the
+    text in first with entity_columns, child_columns or lookup.
+    """
+    from sklearn.decomposition import TruncatedSVD
+    from sklearn.feature_extraction.text import TfidfVectorizer
+
+    _require(x_train, *columns)
+    if not 1 <= components <= 64:
+        raise ValueError(f"components must be between 1 and 64, got {components}.")
+    both = _both(x_train, x_test)
+    for c in columns:
+        text = both[c].fillna("").astype(str)
+        sample = text.sample(min(len(text), TEXT_FIT_ROWS), random_state=0)
+        vectorizer = TfidfVectorizer(  # single-character tokens count too (codes, initials)
+            ngram_range=(1, 2), min_df=2, max_features=20_000, sublinear_tf=True, token_pattern=r"(?u)\b\w+\b"
+        )
+        try:
+            vectorizer.fit(sample)
+        except ValueError as error:  # empty vocabulary: no word occurs twice
+            raise ValueError(f"{c!r} holds too little text to learn from ({error}).") from error
+        k = min(components, len(vectorizer.vocabulary_) - 1)
+        if k < 1:
+            raise ValueError(
+                f"{c!r} holds too little text to learn from (vocabulary of {len(vectorizer.vocabulary_)})."
+            )
+        svd = TruncatedSVD(n_components=k, random_state=0).fit(vectorizer.transform(sample))
+        reduced = svd.transform(vectorizer.transform(text))
+        both = both.drop(columns=[c])
+        for i in range(k):
+            both[f"{c}_text{i}"] = reduced[:, i]
+    return _split(both, x_train, x_test)
+
+
 @register("engineer")
 def datetime_parts(
     x_train: pd.DataFrame,
@@ -807,6 +855,7 @@ EXAMPLES: dict[str, dict[str, Any]] = {
     "combine": {"a": "orders.sum(amount)", "b": "orders.count()", "op": "div", "name": "avg_order"},
     "group_stat": {"group": "users.country", "value": "orders.count()", "stat": "mean"},
     "count_encode": {"columns": ["users.country"]},
+    "text_svd": {"columns": ["products.description"], "components": 8},
     "log_transform": {"columns": ["orders.sum(amount)"]},
     "datetime_parts": {"column": "date"},
     "drop_features": {"columns": ["users.signup_channel"]},

@@ -21,8 +21,10 @@ SCHEMA_JOIN_ANALYST = AgentType(
         "Decide which columns to aggregate, with which operations (count, sum, mean, min, max, std, nunique, "
         "time_since_last, time_since_first for numbers and times; last, mode and count_by also for "
         "categories) and which rows to keep with where (e.g. only attended events), given what the target "
-        "is about. Every aggregate uses all history before the label row's time. If the target is about "
-        "the entity repeating its behaviour, plan target_history. "
+        "is about. Every aggregate uses all history before the label row's time. Plan target_history (the "
+        "entity's own past labels) in almost every case: past labels are usually the strongest single feature; "
+        "leave them out only if the entity has no earlier label rows. Plan free-text columns (names, titles, "
+        "descriptions) as features too: bring them in and turn them into numbers with text_svd. "
         "Then name derived features worth building (ratios, differences, logs of skewed counts, date parts)."
     ),
     answer=(
@@ -49,7 +51,10 @@ FEATURE_ENGINEER = AgentType(
         "to check the result and merge_replace_step or merge_remove_step to correct it. If you are revising "
         "earlier work (a review or an objection is above), start with merge_show_pipeline: your earlier steps "
         "are still in the draft; change them with merge_replace_step or merge_remove_step instead of adding "
-        "them again. Prefer a few strong features over many weak ones."
+        "them again. Prefer a few strong features over many weak ones. Include target_history (the entity's "
+        "past labels) unless the entity has no earlier label rows. Free-text columns (names, titles, "
+        "descriptions): bring them in with entity_columns, child_columns or lookup and turn them into numbers "
+        "with the engineer function text_svd instead of leaving raw text."
     ),
     answer=(
         "A short report: the steps you added (function, table, columns, why) and anything from the plan you "
@@ -89,7 +94,9 @@ LEAKAGE_FEATURE_VALIDATOR = AgentType(
         "lookup) may hold a value that is only known after the label time; an aggregate over a table "
         "without time column includes future rows. "
         "Then merge_score_pipeline for what the merge and engineer slots add, and merge_score_steps to find "
-        "steps that add nothing or hurt. Each score uses the run's evaluation budget."
+        "steps that add nothing or hurt. Each score uses the run's evaluation budget. If target_history is "
+        "missing although the entity has earlier label rows, ask for it; if raw free-text columns are features, "
+        "ask for text_svd on them."
     ),
     answer=(
         "Your verdict with evidence (the numbers from the tools): leakage found or not, contract problems, the "

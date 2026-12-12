@@ -1,0 +1,73 @@
+# top10_tabpfn35_50k with toolset round 4: everything identical (10 best of grid81_v3 + solo, 20 tasks,
+# 3 repeats, TabPFN 3.5, 50k rows, Gemma 4 31B) except the agents' toolset:
+#   - past labels by default: planner, executor, validator and solo are told to include target_history
+#     unless the entity has no earlier label rows (the runs that beat dfs used it in 74%, the others 31%);
+#   - text features: the new engineer function text_svd turns free-text columns (names, titles,
+#     descriptions) into numeric features (TF-IDF + SVD); Clean is told to keep meaningful text.
+# Compare with top10_tabpfn35_50k run by run. The baselines do not change: copy
+# runs/top10_tabpfn35_50k/baselines.jsonl over.
+#
+#   CONFIG=configs/top10_tabpfn35_50k_v4.yaml GPU_PARTITION=ml_gpu-rtx2080 bash cluster/start_grid.sh
+#
+name: top10_tabpfn35_50k_v4
+output_dir: runs/top10_tabpfn35_50k_v4
+repeats: 3
+
+optimizer:
+  name: grid
+objective: mean_relative_improvement
+
+tasks:
+  - rel-f1/driver-position
+  - rel-f1/driver-dnf
+  - rel-f1/driver-top3
+  - rel-amazon/user-churn
+  - rel-amazon/user-ltv
+  - rel-amazon/item-churn
+  - rel-avito/ad-ctr
+  - rel-avito/user-visits
+  - rel-avito/user-clicks
+  - rel-trial/study-outcome
+  - rel-trial/study-adverse
+  - rel-trial/site-success
+  - rel-event/user-attendance
+  - rel-event/user-repeat
+  - rel-event/user-ignore
+  - rel-stack/user-engagement
+  - rel-stack/post-votes
+  - rel-stack/user-badge
+  - rel-hm/user-churn
+  - rel-hm/item-sales
+
+architecture:
+  codes:  # the 10 best of grid81_v3, then the single agent
+    - "clean=PEV-VE|merge=PEV"  # v3 rank 1, value 0.3449
+    - "clean=PE|merge=PEV"  # v3 rank 2, value 0.3418
+    - "clean=PEV-EP|merge=PE-EP"  # v3 rank 3, value 0.3418
+    - "clean=PE-EP|merge=PEV-EP"  # v3 rank 4, value 0.3409
+    - "clean=PE|merge=PEV-VE"  # v3 rank 5, value 0.3409
+    - "clean=E|merge=PEV"  # v3 rank 6, value 0.3403
+    - "clean=PE|merge=PE-EP"  # v3 rank 7, value 0.3400
+    - "clean=EV|merge=PEV"  # v3 rank 8, value 0.3397
+    - "clean=PE|merge=PE"  # v3 rank 9, value 0.3394
+    - "clean=PEV-EP|merge=PEV"  # v3 rank 10, value 0.3389
+    - "solo"  # v3 rank 47, value 0.3276
+
+factors:
+  orchestrator: off
+  temperature: 0.25
+  models:
+    default: gemma-4-31b-llmlb
+  tool_description: detailed
+  autonomy: bounded
+  order: clean_first
+  merge_fills_sample: no
+
+run:
+  predictor: tabpfn_v3_5  # gated; needs a GPU
+  max_rows: 50000  # rows per fit (was 10,000)
+  max_columns: 500
+  max_train_rows: 50000  # the most recent label rows (rel-hm and rel-stack have millions)
+  baseline: true
+  retries: 2
+  parallel: 1
