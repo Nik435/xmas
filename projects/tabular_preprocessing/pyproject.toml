@@ -16,6 +16,8 @@ dependencies = [
   # RDBLearn's feature builder (Deep Feature Synthesis), for the `dfs` baseline
   "relarena-core[dfs]",
   "tabpfn>=8",
+  # TabPFN-Rel OSS (TabPFN 3.5 + DFS + text), as a RelArena baseline: cluster/relarena_job.sh
+  "tabpfn-rel[local]>=0.0.5",
 ]
 
 # xmas is not on PyPI; use the checkout this project lives in, editable.

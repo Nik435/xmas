@@ -496,9 +496,32 @@ def test_compare_puts_systems_and_every_baseline_side_by_side(task: RelationalTa
     study(cfg, task)
     baselines(cfg, task_loader=lambda d, t: task, test_loader=lambda d, t: task, log=lambda _: None, dfs=fake_dfs)
     final_evaluation(cfg, top=2, task_loader=lambda d, t: task, log=lambda _: None)
+    relarena = tmp_path / "relarena" / "tabpfn-rel-local-2026-09-28"
+    relarena.mkdir(parents=True)
+    pd.DataFrame(
+        [
+            {
+                "model": "tabpfn-rel-local-2026-09-28",
+                "dataset": "synthetic",
+                "task": "driver-good",
+                "metric": "roc_auc",
+                "selected": True,
+                "test_score": 0.7,
+            },
+            {
+                "model": "tabpfn-rel-local-2026-09-28",
+                "dataset": "synthetic",
+                "task": "driver-good",
+                "metric": "roc_auc",
+                "selected": False,
+                "test_score": 0.9,
+            },
+        ]
+    ).to_csv(relarena / "synthetic__driver-good.csv", index=False)
     row = compare(cfg).iloc[0]
     assert row["metric"] == "roc_auc"
     assert {"identity", "entity_table", "dfs", "mas_mean", "mas_selected", "solo"} <= set(row.index)
+    assert row["tabpfn-rel-local-2026-09-28"] == 0.7  # the configuration RelArena selected, not the best on test
     assert row["mas_mean"] == row["mas_selected"]  # one architecture besides solo
 
 

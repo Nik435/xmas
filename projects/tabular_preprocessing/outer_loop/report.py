@@ -204,15 +204,18 @@ def _study_rows(config: ExperimentConfig, name: str) -> list[dict[str, Any]]:
     return list(seen.values())
 
 
-def compare(config: ExperimentConfig) -> pd.DataFrame:
+def compare(config: ExperimentConfig, relarena_dir: str | Path | None = None) -> pd.DataFrame:
     """Per task, the test scores of the systems next to every baseline, all with the same predictor.
 
     Columns: the references (``identity``, ``entity_table``, ``dfs``, from :func:`baselines`) and
     the multi-agent systems (``mas_mean``: every architecture and repeat; ``mas_selected``: the
     architecture with the best search value, so chosen without the test rows; ``solo``), from
-    ``--final``. AUC is higher-is-better, MAE is shown positive and lower-is-better, as on the
-    RelArena leaderboard.
+    ``--final``; and every RelArena method run with its own protocol by ``cluster/relarena_job.sh``
+    (e.g. ``tabpfn-rel-local-latest``: TabPFN-Rel OSS), from ``relarena_dir`` (default
+    ``runs/relarena``, one CSV per method and task; the configuration RelArena selected on validation).
+    AUC is higher-is-better, MAE is shown positive and lower-is-better, as on the RelArena leaderboard.
     """
+    relarena_dir = Path(relarena_dir) if relarena_dir else config.output_dir.parent / "relarena"
     table: dict[str, dict[str, Any]] = {name: {"task": name} for name in config.tasks}
 
     def put(task: str, column: str, score: float | None, metric: str | None = None) -> None:
@@ -238,6 +241,11 @@ def compare(config: ExperimentConfig) -> pd.DataFrame:
             put(task, "mas_mean", rows.loc[~rows["solo"], "score"].mean(), metrics.get(task))
             put(task, "mas_selected", rows.loc[rows["candidate"] == selected, "score"].mean(), metrics.get(task))
             put(task, "solo", rows.loc[rows["solo"], "score"].mean(), metrics.get(task))
+
+    for path in sorted(relarena_dir.glob("*/*.csv")):
+        frame = pd.read_csv(path)
+        for _, row in frame[frame["selected"].astype(bool)].iterrows():
+            put(f"{row['dataset']}/{row['task']}", row["model"], row["test_score"], row["metric"])
 
     return pd.DataFrame(list(table.values()))
 
