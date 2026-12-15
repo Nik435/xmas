@@ -1,0 +1,67 @@
+# One complete comparison: the 5 best team architectures + the single agent vs dfs (RDBLearn) vs
+# TabPFN-Rel OSS, all with TabPFN 3.5 and a 20k-row context, on all 20 tasks, scored on test.
+# Toolset round 4 (target_history by default, text_svd), as top10_tabpfn35_50k_v4. 20k rows instead of
+# 50k so every job finishes inside its day (at 50k the jobs stopped in rel-event/rel-stack/rel-hm).
+# The 5 architectures: best mean per-task rank among the teams in top10_tabpfn35_50k_v4 and
+# top10_tabpfn35_50k (both runs agree on them; v4 rank / 50k rank in the comments).
+#
+#   CONFIG=configs/top5_tabpfn35_20k.yaml GPU_PARTITION=ml_gpu-rtx2080 bash cluster/start_grid.sh
+#   MODEL=tabpfn-rel-local-20k CONFIG=configs/top5_tabpfn35_20k.yaml sbatch cluster/relarena_job.sh
+#
+name: top5_tabpfn35_20k
+output_dir: runs/top5_tabpfn35_20k
+repeats: 3
+
+optimizer:
+  name: grid
+objective: mean_relative_improvement
+
+tasks:
+  - rel-f1/driver-position
+  - rel-f1/driver-dnf
+  - rel-f1/driver-top3
+  - rel-amazon/user-churn
+  - rel-amazon/user-ltv
+  - rel-amazon/item-churn
+  - rel-avito/ad-ctr
+  - rel-avito/user-visits
+  - rel-avito/user-clicks
+  - rel-trial/study-outcome
+  - rel-trial/study-adverse
+  - rel-trial/site-success
+  - rel-event/user-attendance
+  - rel-event/user-repeat
+  - rel-event/user-ignore
+  - rel-stack/user-engagement
+  - rel-stack/post-votes
+  - rel-stack/user-badge
+  - rel-hm/user-churn
+  - rel-hm/item-sales
+
+architecture:
+  codes:
+    - "clean=PE|merge=PE-EP"  # rank 1 / 1 (the best single architecture so far)
+    - "clean=PE|merge=PEV"  # rank 2 / 2
+    - "clean=PEV-EP|merge=PEV"  # rank 3 / 7
+    - "clean=E|merge=PEV"  # rank 4 / 4
+    - "clean=PEV-VE|merge=PEV"  # rank 6 / 3
+    - "solo"  # the single agent, as a baseline
+
+factors:
+  orchestrator: off
+  temperature: 0.25
+  models:
+    default: gemma-4-31b-llmlb
+  tool_description: detailed
+  autonomy: bounded
+  order: clean_first
+  merge_fills_sample: no
+
+run:
+  predictor: tabpfn_v3_5  # gated; needs a GPU
+  max_rows: 20000  # rows per fit: the same context for the systems, dfs and TabPFN-Rel (tabpfn-rel-local-20k)
+  max_columns: 500
+  max_train_rows: 50000  # the most recent label rows (rel-hm and rel-stack have millions)
+  baseline: true
+  retries: 2
+  parallel: 1
