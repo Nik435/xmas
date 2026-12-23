@@ -4,7 +4,7 @@
 #SBATCH -c 4
 #SBATCH --mem 96000
 #SBATCH -t 1-00:00
-#SBATCH -a 1-20
+#SBATCH -a 1-21
 #SBATCH -o log/%x.%A.%a.out
 #SBATCH -e log/%x.%A.%a.err
 #SBATCH -J relarena-baseline

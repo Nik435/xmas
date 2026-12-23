@@ -424,6 +424,34 @@ def test_an_authentication_error_stops_the_study(task: RelationalTask, tmp_path:
         study(cfg, task, factory=lambda m, t: FlakyLLM(failures=99, message="Error code: 401 - invalid api key"))
 
 
+def test_a_hung_run_dumps_the_stacks_and_ends_the_process(
+    task: RelationalTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    class SlowLLM(TeamLLM):
+        def get_tool_response(self, messages: Any, tools: Any) -> Any:
+            time.sleep(0.5)
+            return super().get_tool_response(messages, tools)
+
+    exits: list[int] = []
+
+    def fake_exit(code: int) -> None:
+        exits.append(code)
+        raise SystemExit(code)
+
+    monkeypatch.setattr("tabular_preprocessing.outer_loop.study.os._exit", fake_exit)
+    monkeypatch.setattr("tabular_preprocessing.outer_loop.study.faulthandler.dump_traceback", lambda **_: None)
+    cfg = config(output_dir=str(tmp_path / "h"), run={"run_timeout_hours": 0.1 / 3600})
+    logged: list[str] = []
+    slow = SlowLLM(STEPS)
+    with pytest.raises(SystemExit):
+        run_study(cfg, llm_factory=lambda m, t: slow, task_loader=lambda d, t: task, log=logged.append)
+    assert exits == [75]
+    assert "taken as hung" in logged[-1]
+    assert not (tmp_path / "h" / "results.jsonl").exists()  # not recorded: the next start runs it again
+
+
 def test_a_token_budget_stops_new_trials(task: RelationalTask, tmp_path: Path) -> None:
     cfg = config(output_dir=str(tmp_path / "b"), run={"max_tokens": 1})
     assert len(study(cfg, task)) == 1  # the first trial uses the budget up; the second is not started

@@ -1,0 +1,69 @@
+# The RelArena benchmark: its 21 entity tasks (RelBench v1; `relarena --list`), 4 team architectures
+# and the single agent vs dfs (RDBLearn's DFS, depth 2) vs TabPFN-Rel OSS, all on TabPFN 3.5 with a
+# 20k-row context, scored on test. Toolset round 4 (target_history by default, text_svd).
+# The architectures: the 3 best of top5_tabpfn35_20k (validation, 18 tasks) and clean=PE|merge=PE-EP,
+# first in both 50k runs (top10_tabpfn35_50k, _v4). One start submits everything: an architecture job
+# runs past the 24 h limit by putting itself back into the queue (cluster/grid_job.sh), and a run that
+# hangs is stopped after run_timeout_hours.
+#
+#   EXCLUDE=mlgpu15 RELARENA_MODEL=tabpfn-rel-local-20k CONFIG=configs/relarena21_tabpfn35_20k.yaml \
+#       GPU_PARTITION=ml_gpu-rtx2080 bash cluster/start_grid.sh
+#
+name: relarena21_tabpfn35_20k
+output_dir: runs/relarena21_tabpfn35_20k
+repeats: 3
+
+optimizer:
+  name: grid
+objective: mean_relative_improvement
+
+tasks:  # the small datasets first; rel-hm last
+  - rel-f1/driver-position
+  - rel-f1/driver-dnf
+  - rel-f1/driver-top3
+  - rel-amazon/user-churn
+  - rel-amazon/user-ltv
+  - rel-amazon/item-churn
+  - rel-amazon/item-ltv  # new: the one RelArena task not in our earlier studies
+  - rel-avito/ad-ctr
+  - rel-avito/user-visits
+  - rel-avito/user-clicks
+  - rel-trial/study-outcome
+  - rel-trial/study-adverse
+  - rel-trial/site-success
+  - rel-event/user-attendance
+  - rel-event/user-repeat
+  - rel-event/user-ignore
+  - rel-stack/user-engagement
+  - rel-stack/post-votes
+  - rel-stack/user-badge
+  - rel-hm/user-churn
+  - rel-hm/item-sales
+
+architecture:
+  codes:
+    - "clean=PEV-VE|merge=PEV"  # top5_tabpfn35_20k: 0.3991
+    - "clean=PE|merge=PEV"  # 0.3962
+    - "clean=PEV-EP|merge=PEV"  # 0.3935
+    - "clean=PE|merge=PE-EP"  # first in top10_tabpfn35_50k and _v4
+    - "solo"  # the single agent, as a baseline
+
+factors:
+  orchestrator: off
+  temperature: 0.25
+  models:
+    default: gemma-4-31b-llmlb
+  tool_description: detailed
+  autonomy: bounded
+  order: clean_first
+  merge_fills_sample: no
+
+run:
+  predictor: tabpfn_v3_5  # gated; needs a GPU
+  max_rows: 20000  # rows per fit: the same context for the systems, dfs and TabPFN-Rel (tabpfn-rel-local-20k)
+  max_columns: 500
+  max_train_rows: 50000  # the most recent label rows (rel-hm and rel-stack have millions)
+  run_timeout_hours: 3  # a run still going after 3 h is hung (the slowest so far: 56 min)
+  baseline: true
+  retries: 2
+  parallel: 1

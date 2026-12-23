@@ -339,6 +339,10 @@ class ExperimentConfig:
             cleaning): no Clean group, and the single agent loses the clean slot.
         llm_timeout: Seconds one LLM request may take (xmas's default: 200; with retries, at most 2.5
             times that per answer). A busy endpoint needs more.
+        run_timeout_hours: Most hours one run may take; a run still going after that is taken as hung
+            (a stuck TabPFN fit hung two jobs for 21 hours): the study dumps every thread's stack and
+            ends with :data:`~tabular_preprocessing.outer_loop.study.EXIT_HUNG`, and the job starts it
+            again (the finished runs are kept). ``None``: no limit.
         source: The configuration as read, for the record.
     """
 
@@ -363,6 +367,7 @@ class ExperimentConfig:
     thinking: bool | None = None
     llm_timeout: float = 200.0
     clean_group: bool = True
+    run_timeout_hours: float | None = 3.0
     source: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -403,7 +408,8 @@ class ExperimentConfig:
         _known(
             run,
             {"predictor", "max_rows", "max_columns", "baseline", "max_train_rows", "retries", "parallel"}
-            | {"max_tokens", "max_hours", "llm_max_tokens", "thinking", "llm_timeout", "clean_group"},
+            | {"max_tokens", "max_hours", "llm_max_tokens", "thinking", "llm_timeout", "clean_group"}
+            | {"run_timeout_hours"},
             "run.",
         )
         predictor = str(run.get("predictor", "hist_gradient_boosting"))
@@ -455,6 +461,7 @@ class ExperimentConfig:
             thinking=_optional(run.get("thinking"), bool),
             llm_timeout=float(run.get("llm_timeout", 200.0)),
             clean_group=bool(run.get("clean_group", True)),
+            run_timeout_hours=_optional(run.get("run_timeout_hours", 3.0), float),
             source=data,
         )
 

@@ -27,13 +27,17 @@ the test split, the hyperparameter effects and the export to stage 2.
 
 from __future__ import annotations
 
+import faulthandler
 import json
 import math
+import os
 import re
+import sys
 import time
 from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -62,6 +66,7 @@ INFRA = re.compile(
     re.IGNORECASE,
 )
 MAX_OUTAGES = 3  # trials in a row with API errors before the study stops
+EXIT_HUNG = 75  # exit status after a hung run (cluster/grid_job.sh then starts the study again)
 TOOL_RESULT_CHARS = 500  # of each tool reply kept in a run's detail: enough to see errors and warnings
 # errors that no retry fixes: a refused key, or a model the endpoint does not (or no longer) serve
 AUTH = re.compile(
@@ -256,7 +261,9 @@ def run_study(
                 futures = [(spec, pool.submit(one, spec)) for spec in specs]
                 for spec, future in futures:
                     try:
-                        row = future.result()
+                        row = future.result(timeout=_run_timeout(config))
+                    except FutureTimeoutError:
+                        _abort_hung(spec, config, log)
                     except InfraError as error:
                         infra_failed = True
                         _append(out / "infra_errors.jsonl", {"run_id": spec.run_id, "error": str(error)})
@@ -298,6 +305,25 @@ def run_study(
             + (f" | best so far {best[1]:+.4f} ({best[0].key})" if best else "")
         )
     return made
+
+
+def _run_timeout(config: ExperimentConfig) -> float | None:
+    # counted from when the study starts waiting for the run: with parallel 1 that is when it starts,
+    # with more a run may have started earlier and gets a little longer
+    return None if config.run_timeout_hours is None else config.run_timeout_hours * 3600
+
+
+def _abort_hung(spec: RunSpec, config: ExperimentConfig, log: Callable[[str], None]) -> None:
+    """End the process: a run is hung, and a thread cannot be stopped (it would keep the GPU).
+
+    Every thread's stack goes to stderr first, to show where it hung. The run is not recorded, so
+    the next start (cluster/grid_job.sh restarts on :data:`EXIT_HUNG`) runs it again.
+    """
+    log(f"  {spec.run_id}: still running after {config.run_timeout_hours} h; taken as hung, stopping (stacks: stderr).")
+    sys.stdout.flush()
+    faulthandler.dump_traceback(all_threads=True)
+    sys.stderr.flush()
+    os._exit(EXIT_HUNG)
 
 
 def shard_of(config: ExperimentConfig, i: int, n: int) -> tuple[ExperimentConfig, ListOptimizer]:
